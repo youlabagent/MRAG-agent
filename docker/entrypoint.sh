@@ -27,6 +27,11 @@ forward() {
 forward 11500 "${MRAG_REPORT_LLM:-}"
 forward 11501 "${MRAG_SCORER_LLM:-}"
 
+# Compose can run the container as any uid (MRAG_UID), and that uid may have no passwd entry.
+# Python's getpass.getuser() (used by torch) then fails unless USER or LOGNAME is set.
+export USER="${USER:-$(id -un 2>/dev/null || echo mrag)}"
+export LOGNAME="${LOGNAME:-$USER}"
+
 # Temporary files go to the (mounted) scratch directory, as on the host; fall back to /tmp.
 if ! mkdir -p "${TMPDIR:-/tmp}" 2>/dev/null || [ ! -w "${TMPDIR:-/tmp}" ]; then
     export TMPDIR=/tmp
