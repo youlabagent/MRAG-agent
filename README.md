@@ -26,9 +26,10 @@ Everything ends in one interactive HTML report. Human (hg38) and mouse (mm10) da
 in silico validation is human-only.
 
 > **Status: code-availability snapshot for the paper.** This repository holds the code that produced
-> the paper's analyses, cleaned for release. It is not a packaged tool: host paths under `/BIO1/MRAG`
-> are hard-coded, and reference data, the literature index, the Corgi runtime and the third-party
-> tools are not included. See [Portability](TUTORIAL.md#portability) in the tutorial.
+> the paper's analyses, cleaned for release. Host paths under `/BIO1/MRAG` are hard-coded. The
+> [container image](DOCKER.md) provides the third-party tools at the paper's versions and that path
+> layout. Reference data, the literature index, the LLM weights and the Corgi runtime are not
+> included. See [Portability](TUTORIAL.md#portability) in the tutorial.
 
 ## Example reports
 
@@ -77,6 +78,7 @@ orchestrator/   mrag CLI and the deterministic runner (a fixed DAG of steps); op
 mcps/           10 analysis packages, each a FastMCP server: 114 tools in total
 libs/           NCBI client, literature retriever, AlphaGenome client, locus-track plots
 examples/       example reports: OC2 in three literature domains, and PRAD
+docker/         container image (Dockerfile, pinned environments); compose.yaml runs it
 ```
 
 The orchestrator calls the MCP tools in process; each package can also be served over stdio to any
@@ -84,6 +86,17 @@ MCP client. The package table, the LLM roles and the step order are in
 [Architecture](TUTORIAL.md#architecture).
 
 ## Quick start
+
+The recommended way to run MRAG is the container image, with Docker Compose; see
+[DOCKER.md](DOCKER.md):
+
+```bash
+cp .env.example .env                                  # set the data paths and API keys
+docker compose run --rm mrag mrag-doctor              # check software, data and services
+docker compose run --rm mrag-gpu mrag run --config /BIO1/MRAG/MRAG_data/my_study/run.toml
+```
+
+To install on a host directly instead:
 
 ```bash
 pip install -e orchestrator -e mcps/enrichment_mcp
@@ -100,7 +113,8 @@ key and Corgi on a GPU. Read [Requirements](TUTORIAL.md#requirements) and
 
 ## Documentation
 
-The [tutorial](TUTORIAL.md) holds the full documentation:
+The [tutorial](TUTORIAL.md) holds the full documentation, and [DOCKER.md](DOCKER.md) describes
+the container image:
 
 - [What MRAG does](TUTORIAL.md#what-mrag-does): each step in detail
 - [Architecture](TUTORIAL.md#architecture): packages, LLM roles and step order

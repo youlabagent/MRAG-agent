@@ -1,0 +1,122 @@
+# MRAG with Docker Compose. See DOCKER.md for the full guide.
+#
+#   cp .env.example .env            # then set MRAG_REFERENCE_DIR and the other paths
+#   docker compose run --rm mrag mrag-doctor
+#   docker compose --profile llm up -d ollama-report ollama-scorer     # GPU host
+#   docker compose run --rm mrag mrag run --config /BIO1/MRAG/MRAG_data/<study>/run.toml
+#   docker compose up -d webui      # web UI on http://127.0.0.1:8765
+#
+# Every path below is where the code expects it on the original host; the image keeps that layout.
+
+name: mrag
+
+x-mrag: &mrag
+  image: ${MRAG_IMAGE:-ghcr.io/youlabagent/mrag-agent:0.1.0}
+  user: "${MRAG_UID:-1000}:${MRAG_GID:-1000}"
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    # The entrypoint forwards 127.0.0.1:11500 / :11501 in the container to these servers.
+    MRAG_REPORT_LLM: ${MRAG_REPORT_LLM:-ollama-report:11434}
+    MRAG_SCORER_LLM: ${MRAG_SCORER_LLM:-ollama-scorer:11434}
+  volumes:
+    # Reference data (read by the pipeline; HOMER also writes preparsed files under homer_genomes).
+    - ${MRAG_REFERENCE_DIR:?set MRAG_REFERENCE_DIR in .env}:/data/reference
+    # Literature index (Qdrant folder, parsed papers, ledger); needed for target-gene evidence.
+    - ${MRAG_LITERATURE_DIR:-./mrag-data/literature}:/data/literature
+    # Input data (FASTQ, matrices, run.toml). Paths in run.toml must start with /BIO1/MRAG/MRAG_data.
+    - ${MRAG_INPUT_DIR:-./mrag-data/input}:/BIO1/MRAG/MRAG_data
+    # Writable state: runs (outputs and reports), chat history, caches, locks, scratch and logs.
+    - ${MRAG_WORK_DIR:-./mrag-data/work}/runs:/BIO1/MRAG/Agent/orchestrator/webui/runs
+    - ${MRAG_WORK_DIR:-./mrag-data/work}/conversations:/BIO1/MRAG/Agent/orchestrator/webui/conversations
+    - ${MRAG_WORK_DIR:-./mrag-data/work}/cache:/BIO1/MRAG/Agent/cache
+    - ${MRAG_WORK_DIR:-./mrag-data/work}/run:/BIO1/MRAG/Agent/run
+    - ${MRAG_WORK_DIR:-./mrag-data/work}/scratch:/BIO1/MRAG/scratch
+    - ${MRAG_WORK_DIR:-./mrag-data/work}/logs:/BIO1/MRAG/logs
+    - ${MRAG_WORK_DIR:-./mrag-data/work}/alphagenome_cache:/BIO1/MRAG/alphagenome_client/.cache
+  shm_size: 2gb
+
+services:
+  # Command-line runs: docker compose run --rm mrag <command>
+  mrag:
+    <<: *mrag
+    profiles: [cli]
+    command: ["mrag", "--help"]
+
+  # Command-line runs with a GPU: literature retrieval (BGE-M3), and Corgi when MRAG_GPU_IMAGE is
+  # the Corgi image (see DOCKER.md).
+  mrag-gpu:
+    <<: *mrag
+    profiles: [gpu]
+    image: ${MRAG_GPU_IMAGE:-ghcr.io/youlabagent/mrag-agent:0.1.0}
+    command: ["mrag", "--help"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${MRAG_GPU_DEVICE:-0}"]
+              capabilities: [gpu, utility]
+
+  # Web UI (no authentication: it is published on the loopback interface only).
+  webui:
+    <<: *mrag
+    command: ["mrag-webui"]
+    ports:
+      - "127.0.0.1:${MRAG_WEBUI_PORT:-8765}:8765"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8765/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # The two LLM servers of the original host, with the same Ollama versions and settings.
+  # Pull the models once:
+  #   docker compose exec ollama-report ollama pull batiai/qwen3.6-27b:q6
+  #   docker compose exec ollama-scorer ollama pull qwen3.8:27b-q8_0
+  ollama-report:
+    image: ollama/ollama:${OLLAMA_REPORT_VERSION:-0.19.0}
+    profiles: [llm]
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NUM_PARALLEL: "4"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_CONTEXT_LENGTH: "8192"
+    volumes:
+      - ollama-report:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${OLLAMA_REPORT_GPU:-1}"]
+              capabilities: [gpu]
+
+  ollama-scorer:
+    image: ollama/ollama:${OLLAMA_SCORER_VERSION:-0.34.4}
+    profiles: [llm]
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_CONTEXT_LENGTH: "32768"
+      OLLAMA_NOPRUNE: "1"
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_VULKAN: "0"
+    volumes:
+      - ollama-scorer:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${OLLAMA_SCORER_GPU:-2}"]
+              capabilities: [gpu]
+
+volumes:
+  ollama-report:
+  ollama-scorer:

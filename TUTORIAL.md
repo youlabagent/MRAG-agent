@@ -541,7 +541,8 @@ This snapshot was developed and run on one shared Linux server. Expect to adapt 
   and `enrichment_mcp` are installed as packages. A few locations have environment overrides (see
   above); the rest are literals. There are two ways to adapt:
   - Reproduce the layout, with the checkout at `/BIO1/MRAG/Agent` and the venv at
-    `/BIO1/MRAG/venvs/paper_qa`, symlinks being enough.
+    `/BIO1/MRAG/venvs/paper_qa`, symlinks being enough. The container image does this, with
+    every tool at the paths below; see [DOCKER.md](DOCKER.md).
   - Edit the paths.
 - **Paths outside `/BIO1/MRAG`.** A few tools are found at fixed paths elsewhere on the original
   host: a Miniconda under `/home/ai/miniconda3` (the Python 2 environment for ROSE, deepTools 3.5.6

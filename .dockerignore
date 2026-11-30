@@ -1,0 +1,30 @@
+# Build context for docker/Dockerfile: the source tree only.
+.git
+.github
+examples
+mrag-data
+.env
+*.key
+secrets
+**/__pycache__
+**/*.py[cod]
+**/.venv
+bin
+cache
+run
+reports
+orchestrator/webui/runs
+orchestrator/webui/conversations
+# Reference/ holds data on a host; only the wrapper scripts and the patched deepTools are code.
+Reference/*
+!Reference/cistrome
+Reference/cistrome/*
+!Reference/cistrome/run_giggle.sh
+!Reference/peakheatmap
+Reference/peakheatmap/*
+!Reference/peakheatmap/run_peakheatmap.sh
+!Reference/peakheatmap/run_peakheatmap_matrix.sh
+!Reference/peakheatmap/deeptools_patched
+libs/paperqa/*
+!libs/paperqa/mrag_paperqa
+!libs/paperqa/scripts
