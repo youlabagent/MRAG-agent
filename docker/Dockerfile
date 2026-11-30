@@ -190,8 +190,11 @@ RUN git clone -q https://github.com/Barski-lab/ROSE.git ROSE && cd ROSE && git c
 # --- Python environments, at the paths the code calls them by.
 COPY docker/requirements /tmp/requirements
 # System Python 3.8: the host's pip add-ons (patched plotHeatmap, pyGenomeTracks, MACS2). MACS2 is
-# built against numpy 1.23.5, the version it runs with.
+# built against numpy 1.23.5, the version it runs with. setuptools 75 cannot run on Ubuntu's
+# python3-importlib-metadata 1.5 and python3-packaging 20.3, so newer ones go in with it (packaging
+# at the host's 26.2).
 RUN python3 -m pip install --no-cache-dir pip==25.0.1 setuptools==75.3.4 wheel==0.45.1 \
+                                         importlib_metadata==8.5.0 zipp==3.20.2 packaging==26.2 \
  && python3 -m pip install --no-cache-dir --no-deps numpy==1.23.5 Cython==0.29.37 \
  && python3 -m pip install --no-cache-dir --no-deps --no-build-isolation MACS2==2.2.9.1 \
  && python3 -m pip install --no-cache-dir --no-deps -r /tmp/requirements/py38-legacy.txt \
