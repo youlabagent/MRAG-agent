@@ -11,12 +11,14 @@ Exit status 1 if any check FAILs.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
 import socket
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 AGENT = Path("/BIO1/MRAG/Agent")
@@ -98,6 +100,11 @@ def check_software():
     else:
         add("software", "FAIL", "HOMER", f"v5.1 not registered in {cfg}")
     exists_check("software", "HOMER homer2", TOOLS / "homer/bin/homer2")
+    for org in ("human", "mouse"):
+        ok = cfg.exists() and re.search(r"^%s\tv7\.0\t" % org, cfg.read_text(), re.M) \
+            and any((TOOLS / "homer/data/accession").glob(org + "*"))
+        add("software", "OK" if ok else "FAIL", f"HOMER organism {org}",
+            "v7.0" if ok else "organism package v7.0 not installed")
     rose = TOOLS / "ROSE/ROSE_main.py"
     if rose.exists() and "mapGFFParallel" in rose.read_text(errors="replace"):
         add("software", "OK", "ROSE", "Barski-lab e3296fe + mrag_rose.patch")
@@ -172,13 +179,19 @@ def check_software():
 def check_data(require):
     sev = require
     hg38 = [
-        ("ATAC_hg38 genome FASTA + index", REF / "ATAC_hg38/hg38.fa.fai"),
+        ("ATAC_hg38 genome FASTA", REF / "ATAC_hg38/hg38.fa"),
+        ("ATAC_hg38 FASTA index (pre-built)", REF / "ATAC_hg38/hg38.fa.fai"),
+        ("ATAC_hg38 chrNameLength.txt", REF / "ATAC_hg38/chrNameLength.txt"),
         ("ATAC_hg38 bowtie2 index", REF / "ATAC_hg38/hg38.1.bt2"),
         ("ATAC_hg38 blacklist", REF / "ATAC_hg38/GRCh38_unified_blacklist.bed"),
         ("ATAC_hg38 refGene GTF", REF / "ATAC_hg38/hg38.refGene.gtf"),
         ("ATAC_hg38 Ensembl 104 GTF", REF / "ATAC_hg38/Homo_sapiens.GRCh38.104.gtf"),
         ("ATAC_hg38 DAStk motif BEDs", REF / "ATAC_hg38/grch38_motifs"),
+        ("ATAC_hg38 DAStk display motif BEDs", REF / "ATAC_hg38/grch38_motifs_refill"),
         ("RNA_hg38 STAR index", REF / "RNA_hg38/SA"),
+        ("RNA_hg38 STAR genome", REF / "RNA_hg38/Genome"),
+        ("RNA_hg38 gene annotation", REF / "RNA_hg38/gene_annotation.tsv"),
+        ("RNA_hg38 GENCODE GTF (bgzipped)", REF / "RNA_hg38/gencode.v34.pc_lncRNA.sorted.gtf.gz"),
         ("RNA_hg38 RSEM reference", REF / "RNA_hg38/GRCh38.ti"),
         ("RNA_hg38 tx2gene", REF / "RNA_hg38/tx2gene.v34.tsv"),
         ("RNA_hg38 tabix GTF", REF / "RNA_hg38/gencode.v34.pc_lncRNA.sorted.gtf.gz.tbi"),
@@ -188,39 +201,57 @@ def check_data(require):
         ("GIGGLE GSM->factor map", REF / "cistrome/gsm_factor_map.tsv"),
         ("ROSE annotation hg38", TOOLS / "ROSE/annotation/hg38_refseq.ucsc"),
         ("NCBI gene_info", Path("/BIO1/MRAG/MD_check/Homo_sapiens.gene_info.gz")),
+        ("JASPAR 2024 MEME (Section 13)",
+         REF / "corgi/JASPAR2024_CORE_vertebrates_non-redundant_pfms_meme.txt"),
     ]
     for item, p in hg38:
         exists_check("data", item, p, fail=sev)
     optional = [
         ("mm10 references (mouse runs)", REF / "ATAC_mm10/mm10.fa"),
         ("orthology tables (mouse runs)", REF / "orthology/mouse_human_orthologs.tsv"),
-        ("Corgi assets (Section 13)", REF / "corgi/corgi_model.pt"),
+        ("mm10 HOMER genome (mouse runs)", TOOLS / "homer/data/genomes/mm10"),
+        ("mm10 GIGGLE index (mouse runs)", REF / "cistrome/giggle_index_mm10_tf"),
+        ("ROSE annotation mm10 (mouse runs)", TOOLS / "ROSE/annotation/mm10_refseq.ucsc"),
+        ("Corgi checkpoint (Corgi image)", REF / "corgi/corgi_model.pt"),
+        ("Corgi expression contexts (Corgi image)", REF / "corgi/expr_vectors.npy"),
     ]
     for item, p in optional:
         exists_check("data", item, p, fail=False, what="not mounted (optional)")
     exists_check("data", "literature index (target evidence)", AGENT / "libs/paperqa/qdrant",
                  fail=sev, what="not mounted")
+    hg = TOOLS / "homer/data/genomes/hg38"
+    if hg.exists():
+        add("data", "OK" if os.access(hg, os.W_OK) else "WARN", "writable HOMER genome hg38",
+            "" if os.access(hg, os.W_OK) else "HOMER cannot write preparsed/ files here")
     for d in (AGENT / "orchestrator/webui/runs", AGENT / "cache", AGENT / "run",
-              Path("/BIO1/MRAG/scratch")):
+              Path("/BIO1/MRAG/scratch"), Path(os.environ.get("TMPDIR", "/tmp"))):
         add("data", "OK" if os.access(d, os.W_OK) else "FAIL", f"writable {d}",
             "" if os.access(d, os.W_OK) else "not writable by this user")
 
 
 def check_services():
-    for port, role in ((11500, "report LLM"), (11501, "scorer LLM")):
-        s = socket.socket()
-        s.settimeout(2)
+    models = {11500: ("report LLM", os.environ.get("MRAG_MODEL", "batiai/qwen3.6-27b:q6")),
+              11501: ("scorer LLM", os.environ.get("MRAG_SCORE_MODEL", "qwen3.8:27b-q8_0"))}
+    for port, (role, model) in models.items():
+        item = f"{role} 127.0.0.1:{port}"
         try:
-            s.connect(("127.0.0.1", port))
-            add("services", "OK", f"{role} 127.0.0.1:{port}", "reachable")
-        except OSError:
-            add("services", "WARN", f"{role} 127.0.0.1:{port}",
-                "not reachable (start the Ollama services; see DOCKER.md)")
-        finally:
-            s.close()
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/tags", timeout=5) as r:
+                names = {m.get("name") for m in json.load(r).get("models", [])}
+        except Exception as e:   # refused, reset by the forwarder, timeout, bad JSON
+            add("services", "WARN", item, "no Ollama server answering (%s); start it with "
+                "`docker compose --profile llm up -d` (DOCKER.md)" % type(e).__name__)
+            continue
+        add("services", "OK" if model in names else "WARN", item,
+            f"{model} available" if model in names else f"server up, but {model} is not pulled")
     rc, out = run(["nvidia-smi", "-L"])
     add("services", "OK" if rc == 0 else "WARN", "GPU",
-        out.strip().splitlines()[0] if rc == 0 and out.strip() else "no GPU visible")
+        out.strip().splitlines()[0] if rc == 0 and out.strip() else
+        "no GPU visible (literature-scored runs need one: use mrag-gpu)")
+    if rc == 0:
+        rc2, out2 = run([str(PAPER_QA), "-c", "import torch; print(torch.cuda.is_available())"])
+        cuda = rc2 == 0 and out2.strip().endswith("True")
+        add("services", "OK" if cuda else "FAIL", "CUDA in the main environment",
+            "torch sees the GPU" if cuda else "torch cannot use the GPU: " + out2.strip()[-160:])
     key = os.environ.get("ALPHAGENOME_API_KEY") or Path(
         os.environ.get("ALPHAGENOME_KEY_FILE", "/BIO1/MRAG/secrets/.alphagenome_key")).exists()
     add("services", "OK" if key else "WARN", "AlphaGenome API key",

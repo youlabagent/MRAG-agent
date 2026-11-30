@@ -11,13 +11,17 @@
 #
 # Targets:
 #   runtime (default)  the pipeline, the web UI and every tool except Corgi
-#   corgi              runtime + the Corgi environment (needs an NVIDIA GPU and the Corgi source,
-#                      passed as the build context "corgi_src"; see DOCKER.md)
+#   corgi              runtime + the Corgi environment (Section 13; needs an NVIDIA GPU)
+#   test               runtime + `mrag-doctor --software` run at build time (used by CI)
 #
 # Build from the repository root:
 #   docker build -f docker/Dockerfile -t mrag-agent:0.1.0 .
+#   docker build -f docker/Dockerfile --target corgi -t mrag-agent:0.1.0-corgi .
+# The corgi target can start from a runtime image you already have instead of rebuilding it:
+#   --build-arg CORGI_BASE=ghcr.io/youlabagent/mrag-agent:0.1.0
 
 ARG UBUNTU_IMAGE=ubuntu:20.04
+ARG CORGI_BASE=runtime
 
 ########################################################################################
 FROM ${UBUNTU_IMAGE} AS runtime
@@ -62,7 +66,7 @@ RUN apt-get update \
       build-essential gfortran pkg-config cmake autoconf automake \
       zlib1g-dev libbz2-dev liblzma-dev libncurses5-dev libcurl4-openssl-dev libssl-dev \
       libxml2-dev libfontconfig1-dev libfreetype6-dev libharfbuzz-dev libfribidi-dev \
-      libpng-dev libtiff5-dev libjpeg-dev libgsl-dev libdeflate-dev libglpk-dev \
+      libpng-dev libtiff5-dev libjpeg-dev libgsl-dev libdeflate-dev libglpk-dev libuv1-dev \
       perl python2.7 python3 python3-dev python3-pip python3-setuptools python3-wheel \
       python3-deeptools python3-deeptoolsintervals python3-pysam python3-pybigwig \
       python3-plotly python3-tables python3-kiwisolver python3-dateutil python3-simplejson \
@@ -96,9 +100,12 @@ COPY docker/install_r_packages.R /tmp/install_r_packages.R
 RUN Rscript /tmp/install_r_packages.R && rm -f /tmp/install_r_packages.R
 
 # --- uv (Python installer) and the two Python versions of the host's environments.
+# UV_EXCLUDE_NEWER also fixes the versions of build backends (hatchling, setuptools) used for the
+# editable installs.
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_LINK_MODE=copy \
-    UV_NO_CACHE=1
+    UV_NO_CACHE=1 \
+    UV_EXCLUDE_NEWER=2026-11-29T00:00:00Z
 RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
       | tar -xz --strip-components=1 -C /usr/local/bin uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx \
  && uv python install 3.11.15 3.13.12
@@ -144,11 +151,17 @@ RUN curl -fsSL "https://github.com/samtools/htslib/releases/download/${HTSLIB_VE
 
 # HOMER v5.1 with the human and mouse organism packages (v7.0). The genome packages (hg38, mm10)
 # are data: they are registered here and mounted at run time under data/genomes.
+# configureHomer.pl is pinned by checksum. "human-o"/"mouse-o" are HOMER's names for the organism
+# packages ("human"/"mouse" alone are ambiguous and install nothing).
 WORKDIR /BIO1/MRAG/Agent/bin/tools/homer
-RUN curl -fsSLO http://homer.ucsd.edu/homer/configureHomer.pl \
- && perl configureHomer.pl -keepScript -install homer -version ${HOMER_VERSION} \
- && perl configureHomer.pl -keepScript -install human mouse -version ${HOMER_DATA_VERSION} \
+ADD --checksum=sha256:ccdaa3004a0e0df0882634671d4a1acc88364761e0e6c7ea329ebbf1eb729537 \
+    http://homer.ucsd.edu/homer/configureHomer.pl configureHomer.pl
+RUN perl configureHomer.pl -keepScript -install homer -version ${HOMER_VERSION} \
+ && perl configureHomer.pl -keepScript -install human-o mouse-o -version ${HOMER_DATA_VERSION} \
  && test -x bin/findMotifsGenome.pl && test -x bin/homer2 \
+ && grep -qP "^homer\t${HOMER_VERSION}\t" config.txt \
+ && grep -qP "^human\t${HOMER_DATA_VERSION}\t" config.txt && grep -qP "^mouse\t${HOMER_DATA_VERSION}\t" config.txt \
+ && ls data/accession/human* data/accession/mouse* >/dev/null \
  && python3 - "${HOMER_DATA_VERSION}" <<'PY'
 import sys
 v = sys.argv[1]
@@ -212,8 +225,8 @@ RUN uv venv -q --python 3.11.15 /BIO1/MRAG/venvs/paper_qa \
 # --- holds the user's reference data (/data/reference) and literature index (/data/literature).
 # --- A link whose target is not mounted is reported by `mrag-doctor`.
 RUN set -e; R=/BIO1/MRAG/Agent/Reference; D=/data/reference; \
-    for e in ATAC_hg38 RNA_hg38 ATAC_mm10 RNA_mm10 corgi orthology \
-             combined_v12_jaspar.motif top20_subset.motif; do ln -s "$D/$e" "$R/$e"; done; \
+    for e in ATAC_hg38 RNA_hg38 ATAC_mm10 RNA_mm10 corgi orthology combined_v12_jaspar.motif; do \
+      ln -s "$D/$e" "$R/$e"; done; \
     for e in giggle_index_hg38_tf giggle_index_mm10_tf gsm_factor_map.tsv gsm_factor_map_mm10.tsv; do \
       ln -s "$D/cistrome/$e" "$R/cistrome/$e"; done; \
     mkdir -p bin/tools/homer/data && rm -rf bin/tools/homer/data/genomes \
@@ -232,9 +245,12 @@ RUN useradd --home-dir /home/ai --uid 1000 --shell /bin/bash ai \
  && W="orchestrator/webui/runs orchestrator/webui/conversations cache run reports \
        /BIO1/MRAG/MRAG_data /BIO1/MRAG/logs /BIO1/MRAG/scratch /BIO1/MRAG/alphagenome_client \
        /BIO1/MRAG/secrets /data/reference /data/literature" \
- && mkdir -p $W /BIO1/MRAG/scratch/webui /BIO1/MRAG/alphagenome_client/.cache /home/ai/.config \
- && chown ai:ai $W /BIO1/MRAG/scratch/webui /BIO1/MRAG/alphagenome_client/.cache \
+ && mkdir -p $W /BIO1/MRAG/scratch/webui /BIO1/MRAG/scratch/tmp /BIO1/MRAG/alphagenome_client/.cache \
+      /home/ai/.config \
+ && chown ai:ai $W /BIO1/MRAG/scratch/webui /BIO1/MRAG/scratch/tmp /BIO1/MRAG/alphagenome_client/.cache \
       /home/ai /home/ai/.config /home/ai/.local /home/ai/.local/bin \
+ # Compose may run the container as another uid (MRAG_UID); keep HOME usable for it.
+ && chmod 1777 /home/ai /home/ai/.config \
  && rm -rf /tmp/requirements
 
 COPY docker/entrypoint.sh /usr/local/bin/mrag-entrypoint
@@ -259,7 +275,7 @@ ENV HOME=/home/ai \
     HF_HOME=/BIO1/MRAG/Agent/cache/huggingface \
     XDG_CACHE_HOME=/BIO1/MRAG/Agent/cache/xdg \
     MPLCONFIGDIR=/tmp/mrag-matplotlib \
-    MRAG_WEBUI_HOST=0.0.0.0 \
+    TMPDIR=/BIO1/MRAG/scratch/tmp \
     MRAG_WEBUI_PORT=8765
 
 USER ai
@@ -269,15 +285,16 @@ ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/mrag-entrypoint"]
 CMD ["mrag", "--help"]
 
 ########################################################################################
-# Corgi: the runtime image plus the Corgi environment at libs/corgi_client/.venv.
-# The Corgi package is not distributed with MRAG; pass its source tree as a build context:
-#   docker build -f docker/Dockerfile --target corgi \
-#     --build-context corgi_src=/path/to/corgi -t mrag-agent:0.1.0-corgi .
-FROM runtime AS corgi
+# Corgi: runtime + the Corgi environment at libs/corgi_client/.venv, with the Corgi code
+# (https://github.com/ekinda/corgi) at the commit the original host used.
+FROM ${CORGI_BASE} AS corgi
+ARG CORGI_COMMIT=d84c00082da3d04eb05169e290e53f1c7da2b9c5
 USER root
 COPY docker/requirements/corgi.txt /tmp/corgi.txt
-COPY --from=corgi_src . /BIO1/MRAG/Agent/libs/corgi_client/corgi
-RUN uv venv -q --python 3.11.15 /BIO1/MRAG/Agent/libs/corgi_client/.venv \
+RUN git clone -q https://github.com/ekinda/corgi.git /BIO1/MRAG/Agent/libs/corgi_client/corgi \
+ && git -C /BIO1/MRAG/Agent/libs/corgi_client/corgi checkout -q ${CORGI_COMMIT} \
+ && rm -rf /BIO1/MRAG/Agent/libs/corgi_client/corgi/.git \
+ && uv venv -q --python 3.11.15 /BIO1/MRAG/Agent/libs/corgi_client/.venv \
  && uv pip install -q --python /BIO1/MRAG/Agent/libs/corgi_client/.venv/bin/python \
       --index-strategy unsafe-best-match -r /tmp/corgi.txt \
  && uv pip install -q --python /BIO1/MRAG/Agent/libs/corgi_client/.venv/bin/python --no-deps \
@@ -285,3 +302,12 @@ RUN uv venv -q --python 3.11.15 /BIO1/MRAG/Agent/libs/corgi_client/.venv \
  && rm -f /tmp/corgi.txt
 ENV MRAG_GPU_LIST=0
 USER ai
+
+########################################################################################
+# test: the runtime image checked by mrag-doctor at build time (CI builds this target).
+FROM runtime AS test
+RUN mrag-doctor --software
+
+########################################################################################
+# Default target: the runtime image (this stage is last so that a plain `docker build` builds it).
+FROM runtime AS default

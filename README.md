@@ -87,14 +87,9 @@ MCP client. The package table, the LLM roles and the step order are in
 
 ## Quick start
 
-The recommended way to run MRAG is the container image, with Docker Compose; see
-[DOCKER.md](DOCKER.md):
-
-```bash
-cp .env.example .env                                  # set the data paths and API keys
-docker compose run --rm mrag mrag-doctor              # check software, data and services
-docker compose run --rm mrag-gpu mrag run --config /BIO1/MRAG/MRAG_data/my_study/run.toml
-```
+The recommended way to run MRAG is the container image with Docker Compose: it provides every
+tool at the paper's versions. Follow the [quick start in DOCKER.md](DOCKER.md#quick-start), which
+also covers the reference data, the LLM servers and GPUs.
 
 To install on a host directly instead:
 

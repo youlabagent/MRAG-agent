@@ -129,6 +129,30 @@ taken from the copies installed on the original host.
 | R / Bioconductor packages (DESeq2, DiffBind, limma, edgeR, BiocParallel, org.Hs.eg.db, pheatmap, ggplot2, ggrepel, optparse, RColorBrewer, gplots, dplyr, readr) | statistics and plots | see each package |
 | Ollama with the Qwen3.6 27B and Qwen3.8 27B models | LLM serving | see Ollama and the model licenses |
 
+## Container image
+
+The repository itself bundles none of the tools above. The container image built from
+`docker/Dockerfile` (published as `ghcr.io/youlabagent/mrag-agent`) **does** contain them, each
+under its own license as listed in the table above, together with Ubuntu 20.04, R 4.3.3 with the
+Bioconductor 3.18 and CRAN packages, and the Python packages of `docker/requirements/`
+(including PyTorch with NVIDIA CUDA libraries, under their own licenses). The versions are listed
+in [DOCKER.md](DOCKER.md#software-versions). Corresponding source code:
+
+- HOMER v5.1 and RSEM 1.3.1: the source trees are in the image, under
+  `/BIO1/MRAG/Agent/bin/tools/homer` (`cpp/`, `bin/`) and `/BIO1/MRAG/Agent/bin/tools/RSEM`.
+- Trim Galore, ROSE and DAStk are scripts; the image contains their source.
+- samtools 1.17, htslib 1.23.1, STAR 2.7.11b, Picard 2.27.4, sra-tools 3.1.1, GIGGLE
+  (commit 215bf20), ROSE (commit e3296fe) and DAStk (commit 0570c05): the upstream releases and
+  commits named in `docker/Dockerfile`.
+- Ubuntu packages (bowtie2, bedtools, bamtools, FastQC, cutadapt, deepTools 3.3.2, Python, Perl,
+  OpenJDK, ...): `apt-get source <package>=<version>` from the Ubuntu 20.04 archive.
+- R packages: the CRAN snapshot https://packagemanager.posit.co/cran/2026-05-01 and
+  Bioconductor 3.18.
+- Python packages: the Python Package Index at the versions pinned in `docker/requirements/`.
+
+The `corgi` image target also contains the Corgi code (Apache License 2.0, commit d84c000) and is
+not published; the Corgi checkpoint is not in any image.
+
 ## JavaScript and CSS loaded by the HTML pages (not bundled)
 
 The report template (`mcps/viz_report_mcp/templates/report.html`) and the web UI templates

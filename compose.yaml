@@ -3,9 +3,11 @@
 #   cp .env.example .env            # then set MRAG_REFERENCE_DIR and the other paths
 #   docker compose run --rm mrag mrag-doctor
 #   docker compose --profile llm up -d ollama-report ollama-scorer     # GPU host
-#   docker compose run --rm mrag mrag run --config /BIO1/MRAG/MRAG_data/<study>/run.toml
-#   docker compose up -d webui      # web UI on http://127.0.0.1:8765
+#   docker compose run --rm mrag-gpu mrag run --config /BIO1/MRAG/MRAG_data/<study>/run.toml
+#   docker compose --profile gpu up -d webui-gpu                       # web UI, http://127.0.0.1:8765
 #
+# A default run needs a GPU in the container that runs it (literature retrieval embeds passages on
+# CUDA), so use mrag-gpu / webui-gpu for analyses. mrag / webui have no GPU.
 # Every path below is where the code expects it on the original host; the image keeps that layout.
 
 name: mrag
@@ -20,13 +22,35 @@ x-mrag: &mrag
     # The entrypoint forwards 127.0.0.1:11500 / :11501 in the container to these servers.
     MRAG_REPORT_LLM: ${MRAG_REPORT_LLM:-ollama-report:11434}
     MRAG_SCORER_LLM: ${MRAG_SCORER_LLM:-ollama-scorer:11434}
+    # The web UI's port inside the container is fixed (MRAG_WEBUI_HOST_PORT is the host side).
+    MRAG_WEBUI_PORT: "8765"
+    # NCBI identity from the key directory (NCBI_API_KEY / NCBI_EMAIL variables also work).
+    MRAG_NCBI_ENV: /BIO1/MRAG/secrets/ncbi.env
+  extra_hosts:
+    # Lets MRAG_REPORT_LLM / MRAG_SCORER_LLM point at an Ollama server on the Docker host.
+    - host.docker.internal:host-gateway
   volumes:
-    # Reference data (read by the pipeline; HOMER also writes preparsed files under homer_genomes).
-    - ${MRAG_REFERENCE_DIR:?set MRAG_REFERENCE_DIR in .env}:/data/reference
-    # Literature index (Qdrant folder, parsed papers, ledger); needed for target-gene evidence.
-    - ${MRAG_LITERATURE_DIR:-./mrag-data/literature}:/data/literature
+    # Reference data (HOMER also writes preparsed files under homer_genomes/).
+    - type: bind
+      source: ${MRAG_REFERENCE_DIR:?set MRAG_REFERENCE_DIR in .env}
+      target: /data/reference
+      bind: {create_host_path: false}
+    # Literature index (qdrant/, parsed/, chunks/, index_ledger.json): literature-scored targets.
+    - type: bind
+      source: ${MRAG_LITERATURE_DIR:-./mrag-data/literature}
+      target: /data/literature
+      bind: {create_host_path: false}
     # Input data (FASTQ, matrices, run.toml). Paths in run.toml must start with /BIO1/MRAG/MRAG_data.
-    - ${MRAG_INPUT_DIR:-./mrag-data/input}:/BIO1/MRAG/MRAG_data
+    - type: bind
+      source: ${MRAG_INPUT_DIR:-./mrag-data/input}
+      target: /BIO1/MRAG/MRAG_data
+      bind: {create_host_path: false}
+    # Optional key files: .alphagenome_key and ncbi.env (the code's own default locations).
+    - type: bind
+      source: ${MRAG_SECRETS_DIR:-./mrag-data/secrets}
+      target: /BIO1/MRAG/secrets
+      read_only: true
+      bind: {create_host_path: false}
     # Writable state: runs (outputs and reports), chat history, caches, locks, scratch and logs.
     - ${MRAG_WORK_DIR:-./mrag-data/work}/runs:/BIO1/MRAG/Agent/orchestrator/webui/runs
     - ${MRAG_WORK_DIR:-./mrag-data/work}/conversations:/BIO1/MRAG/Agent/orchestrator/webui/conversations
@@ -37,45 +61,58 @@ x-mrag: &mrag
     - ${MRAG_WORK_DIR:-./mrag-data/work}/alphagenome_cache:/BIO1/MRAG/alphagenome_client/.cache
   shm_size: 2gb
 
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            device_ids: ["${MRAG_GPU_DEVICE:-0}"]
+            capabilities: [gpu]
+
+x-webui: &webui
+  command: ["mrag-webui"]
+  ports:
+    # The web UI has no authentication: it is published on the host's loopback interface only.
+    - "127.0.0.1:${MRAG_WEBUI_HOST_PORT:-8765}:8765"
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8765/"]
+    interval: 30s
+    timeout: 5s
+    retries: 5
+    start_period: 30s
+
 services:
-  # Command-line runs: docker compose run --rm mrag <command>
+  # Command-line container without a GPU: mrag-doctor, mrag detect / confirm, tools.
   mrag:
     <<: *mrag
     profiles: [cli]
     command: ["mrag", "--help"]
 
-  # Command-line runs with a GPU: literature retrieval (BGE-M3), and Corgi when MRAG_GPU_IMAGE is
-  # the Corgi image (see DOCKER.md).
+  # Command-line container with a GPU: analyses (mrag run). Set MRAG_GPU_IMAGE to the Corgi image
+  # to run the Corgi arm of Section 13.
   mrag-gpu:
-    <<: *mrag
+    <<: [*mrag, *gpu]
     profiles: [gpu]
     image: ${MRAG_GPU_IMAGE:-ghcr.io/youlabagent/mrag-agent:0.1.0}
     command: ["mrag", "--help"]
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              device_ids: ["${MRAG_GPU_DEVICE:-0}"]
-              capabilities: [gpu, utility]
 
-  # Web UI (no authentication: it is published on the loopback interface only).
+  # Web UI with a GPU, for starting analyses from the browser.
+  webui-gpu:
+    <<: [*mrag, *gpu, *webui]
+    profiles: [gpu]
+    image: ${MRAG_GPU_IMAGE:-ghcr.io/youlabagent/mrag-agent:0.1.0}
+
+  # Web UI without a GPU: browsing runs and reports, chat; analyses started here cannot use the
+  # literature retriever.
   webui:
-    <<: *mrag
-    command: ["mrag-webui"]
-    ports:
-      - "127.0.0.1:${MRAG_WEBUI_PORT:-8765}:8765"
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8765/"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
+    <<: [*mrag, *webui]
+    profiles: [cli]
 
   # The two LLM servers of the original host, with the same Ollama versions and settings.
   # Pull the models once:
-  #   docker compose exec ollama-report ollama pull batiai/qwen3.6-27b:q6
-  #   docker compose exec ollama-scorer ollama pull qwen3.8:27b-q8_0
+  #   docker compose --profile llm exec ollama-report ollama pull batiai/qwen3.6-27b:q6
+  #   docker compose --profile llm exec ollama-scorer ollama pull qwen3.8:27b-q8_0
   ollama-report:
     image: ollama/ollama:${OLLAMA_REPORT_VERSION:-0.19.0}
     profiles: [llm]

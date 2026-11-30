@@ -1,11 +1,17 @@
-# Build the MRAG image, check it with mrag-doctor, and publish it to the GitHub Container Registry
-# when a version tag (v*) is pushed. Pull requests and manual runs build and check without
-# publishing. The Corgi image is not built here (it needs the Corgi source; see DOCKER.md).
+# Build the MRAG image and check it with mrag-doctor (the Dockerfile's "test" target). When a
+# version tag (v*) is pushed, also publish the image to the GitHub Container Registry. The Corgi
+# image is not published (see DOCKER.md).
 name: docker
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths:
+      - "docker/**"
+      - "compose.yaml"
+      - ".dockerignore"
+      - ".github/workflows/docker.yml"
   pull_request:
     paths:
       - "docker/**"
@@ -16,7 +22,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/mrag-agent
@@ -25,10 +30,14 @@ jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Free disk space for a large image
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
+                      /usr/local/share/boost /usr/local/.ghcup
           docker image prune --all --force
           df -h /
 
@@ -45,22 +54,16 @@ jobs:
             type=semver,pattern={{version}}
             type=sha,format=short
 
-      - name: Build
+      # Builds the image and runs `mrag-doctor --software` inside the build (target "test"),
+      # without loading a second copy of the image into the runner's Docker.
+      - name: Build and check
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
-          target: runtime
-          load: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          target: test
           cache-from: type=gha
           cache-to: type=gha,mode=max,ignore-error=true
-
-      - name: Check the software in the image
-        run: |
-          tag="$(echo '${{ steps.meta.outputs.tags }}' | head -n1)"
-          docker run --rm "$tag" mrag-doctor --software
 
       - name: Log in to the GitHub Container Registry
         if: startsWith(github.ref, 'refs/tags/v')
@@ -70,7 +73,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Reuses the layers of the step above from the build cache.
       - name: Publish
         if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          echo '${{ steps.meta.outputs.tags }}' | while read -r t; do docker push "$t"; done
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: runtime
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha

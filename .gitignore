@@ -57,7 +57,11 @@ venv/
 # The AlphaGenome key lives outside this tree; keep it that way.
 *.key
 .env
+.env.*
+!.env.example
 secrets/
+# Default data directory of the container setup (compose.yaml, DOCKER.md).
+/mrag-data/
 
 # Test fixtures and smoke outputs (the test suite is not part of this snapshot).
 mcps/*/tests/golden_validation/
