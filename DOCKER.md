@@ -46,7 +46,7 @@ anywhere.
   - the target scorer LLM (`qwen3.8:27b-q8_0`, 32k context): about 30 GB;
   - the report LLM (`batiai/qwen3.6-27b:q6`): about 23 GB;
   - the pipeline container: the literature retriever embeds passages on the GPU, and Corgi (in the
-    Corgi image) needs about 40 GB free on that GPU.
+    Corgi image) uses about 6.4 GB there (the code caps its share near 7.4 GiB on a 48 GB card).
 - **The LLM servers are required for a default run.** A run with the default settings scores
   target genes with the literature, checks the scorer server when it starts, and stops if it cannot
   reach it. Without them you can still use the tools in the image and run `mrag-doctor`.
@@ -217,8 +217,9 @@ The GPU of each container is set in `.env` by index, as `nvidia-smi` shows it on
 - `OLLAMA_SCORER_GPU`, default `2`: the scorer LLM.
 
 With two GPUs of 48 GB, put the report LLM next to the pipeline: `MRAG_GPU_DEVICE=0`,
-`OLLAMA_REPORT_GPU=0`, `OLLAMA_SCORER_GPU=1`. Corgi then does not fit, because it needs about
-40 GB free on its GPU; use the plain image.
+`OLLAMA_REPORT_GPU=0`, `OLLAMA_SCORER_GPU=1`. Corgi's own share is small (about 6.4 GB), but the
+report LLM already takes 27 to 35 GB of that card, so Corgi next to it is tight and untested; use
+the plain image if it does not fit.
 
 ## Corgi
 
