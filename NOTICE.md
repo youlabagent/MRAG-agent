@@ -84,9 +84,11 @@ DAStk is licensed under the **BSD 3-Clause License**, Copyright (c) 2018, dowell
 
 ### Corgi: `orchestrator/src/mrag_axis/arm/corgi.py`
 
-Corgi (https://github.com/ekinda/corgi) is **not bundled**. The Section-13 Corgi arm runs a child
-process in Corgi's own environment, which imports `corgi.config` and `corgi.model` to load the
-checkpoint and predict. No Corgi source file is included in this repository.
+Corgi (https://github.com/ekinda/corgi) is **not part of this repository**, but the container image
+installs its source (commit d84c000, with its LICENSE) at `libs/corgi_client/corgi`: Section 13 reads
+`corgi/constants.py` (the track list) in every run, also when only the AlphaGenome arm runs. The Corgi
+arm itself runs a child process in Corgi's own environment (the `corgi` image target), which imports
+`corgi.config` and `corgi.model` to load the checkpoint and predict.
 
 - Code: **Apache License 2.0**, Copyright 2026 Ekin Deniz Aksu.
 - Model weights: the published checkpoint `corgi_model.pt` from Zenodo record 18630048
@@ -150,8 +152,9 @@ in [DOCKER.md](DOCKER.md#software-versions). Corresponding source code:
   Bioconductor 3.18.
 - Python packages: the Python Package Index at the versions pinned in `docker/requirements/`.
 
-The `corgi` image target also contains the Corgi code (Apache License 2.0, commit d84c000) and is
-not published; the Corgi checkpoint is not in any image.
+Every image contains the Corgi source (Apache License 2.0, commit d84c000). The `corgi` image target
+adds the Corgi environment (PyTorch, flash-attn) and is not published; the Corgi checkpoint is not in
+any image.
 
 ## JavaScript and CSS loaded by the HTML pages (not bundled)
 

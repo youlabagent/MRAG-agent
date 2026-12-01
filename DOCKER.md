@@ -192,7 +192,7 @@ The code reaches its two LLM servers at fixed local ports, as on the original ho
 
 | Port in the MRAG container | Role | Compose service | Ollama | Model |
 |---|---|---|---|---|
-| `127.0.0.1:11500` | report text, `mrag detect` arm grouping | `ollama-report` | 0.19.0 | `batiai/qwen3.6-27b:q6`, context 8,192, 4 parallel |
+| `127.0.0.1:11500` | report text, `mrag detect` arm grouping | `ollama-report` | 0.19.0 | `batiai/qwen3.6-27b:q6`, 4 parallel; `OLLAMA_CONTEXT_LENGTH` 8,192, but the model file's own `num_ctx` of 131,072 takes precedence, as on the original host |
 | `127.0.0.1:11501` | target-gene scoring, evidence audit, enrichment judgement, web UI chat | `ollama-scorer` | 0.34.4 | `qwen3.8:27b-q8_0`, context 32,768, 1 parallel |
 
 The entrypoint forwards the two local ports to the services named by `MRAG_REPORT_LLM` and
@@ -224,8 +224,9 @@ With two GPUs of 48 GB, put the report LLM next to the pipeline: `MRAG_GPU_DEVIC
 
 Section 13 runs AlphaGenome (through its API) and Corgi (locally on a GPU). In the plain image
 `MRAG_GPU_LIST` is empty, which switches the Corgi arm off; Section 13 then reports the
-AlphaGenome arm alone. To run Corgi, build the Corgi image. It installs the Corgi code
-(https://github.com/ekinda/corgi, the commit the original host used) into
+AlphaGenome arm alone. Every image contains the Corgi source
+(https://github.com/ekinda/corgi, the commit the original host used), because Section 13 reads its
+track list in every run. To run Corgi, build the Corgi image. It adds the Corgi environment
 `libs/corgi_client/.venv` with PyTorch 2.6.0 (CUDA 12.4) and flash-attn 2.7.4.post1, which needs an
 Ampere or newer GPU. To start from the published image instead of rebuilding it:
 

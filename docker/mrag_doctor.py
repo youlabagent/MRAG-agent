@@ -163,6 +163,8 @@ def check_software():
     m = re.search(r"stage tools (\d+) (\d+)", out)
     add("software", "OK" if rc == 0 and m else "FAIL", "MCP transport + stage tools",
         f"{m.group(1)} register functions, {m.group(2)} tools" if m else out.strip()[-300:])
+    exists_check("software", "Corgi source (Section 13 track list)",
+                 AGENT / "libs/corgi_client/corgi/corgi/constants.py")
     rc, out = run(["mrag", "--help"])
     add("software", "OK" if rc == 0 else "FAIL", "mrag CLI", "mrag --help" if rc == 0 else out[-200:])
 

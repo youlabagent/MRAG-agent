@@ -224,6 +224,16 @@ RUN uv venv -q --python 3.11.15 /BIO1/MRAG/venvs/paper_qa \
       -e libs/alphagenome_client -e mcps/alphagenome_mcp \
  && ln -s /BIO1/MRAG/venvs/paper_qa/bin/mrag /usr/local/bin/mrag
 
+# --- Corgi's source (Apache-2.0), at the commit the original host used. Section 13 reads
+# --- corgi/constants.py (the track list) in every run, also when only the AlphaGenome arm runs.
+# --- The Corgi environment itself (torch, flash-attn) is only in the "corgi" target.
+ARG CORGI_COMMIT=d84c00082da3d04eb05169e290e53f1c7da2b9c5
+RUN git clone -q https://github.com/ekinda/corgi.git libs/corgi_client/corgi \
+ && git -C libs/corgi_client/corgi checkout -q ${CORGI_COMMIT} \
+ && rm -rf libs/corgi_client/corgi/.git \
+ && test -f libs/corgi_client/corgi/corgi/constants.py \
+ && test -f libs/corgi_client/corgi/LICENSE
+
 # --- Where mounted data appears. The code reads these paths; each link points into /data, which
 # --- holds the user's reference data (/data/reference) and literature index (/data/literature).
 # --- A link whose target is not mounted is reported by `mrag-doctor`.
@@ -288,16 +298,12 @@ ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/mrag-entrypoint"]
 CMD ["mrag", "--help"]
 
 ########################################################################################
-# Corgi: runtime + the Corgi environment at libs/corgi_client/.venv, with the Corgi code
-# (https://github.com/ekinda/corgi) at the commit the original host used.
+# Corgi: runtime + the Corgi environment at libs/corgi_client/.venv (torch, flash-attn); the
+# Corgi code (https://github.com/ekinda/corgi) is already in runtime.
 FROM ${CORGI_BASE} AS corgi
-ARG CORGI_COMMIT=d84c00082da3d04eb05169e290e53f1c7da2b9c5
 USER root
 COPY docker/requirements/corgi.txt /tmp/corgi.txt
-RUN git clone -q https://github.com/ekinda/corgi.git /BIO1/MRAG/Agent/libs/corgi_client/corgi \
- && git -C /BIO1/MRAG/Agent/libs/corgi_client/corgi checkout -q ${CORGI_COMMIT} \
- && rm -rf /BIO1/MRAG/Agent/libs/corgi_client/corgi/.git \
- && uv venv -q --python 3.11.15 /BIO1/MRAG/Agent/libs/corgi_client/.venv \
+RUN uv venv -q --python 3.11.15 /BIO1/MRAG/Agent/libs/corgi_client/.venv \
  && uv pip install -q --python /BIO1/MRAG/Agent/libs/corgi_client/.venv/bin/python \
       --index-strategy unsafe-best-match -r /tmp/corgi.txt \
  && uv pip install -q --python /BIO1/MRAG/Agent/libs/corgi_client/.venv/bin/python --no-deps \
