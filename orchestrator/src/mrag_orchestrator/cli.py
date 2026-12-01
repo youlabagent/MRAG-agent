@@ -550,6 +550,15 @@ def cmd_status(args) -> int:
     return 0 if d.get("status") in ("ok","running") else 1
 
 
+def cmd_dag(args) -> int:
+    """Derive a run's data-flow graph from its manifest and check it is acyclic."""
+    from .dag import check
+    if not Path(args.manifest).exists():
+        print(json.dumps({"error": f"manifest not found: {args.manifest}"}, indent=2), file=sys.stderr)
+        return 2
+    return check(args.manifest, args.dot)
+
+
 def cmd_debug(args) -> int:
     """Print diagnoses for failed steps in a manifest. Returns 0 if no failures."""
     m = Path(args.manifest)
@@ -643,6 +652,26 @@ def cmd_confirm(args) -> int:
     return 0
 
 
+def ensure_run_toml(config_path, output_dir) -> str:
+    """Put the run config where Section 13 and the report read it: ``<run dir>/run.toml``.
+
+    The run dir is the parent of ``output/`` (or the output dir itself when it is not called
+    ``output``). The web UI writes the file there; a command-line run with the config kept
+    elsewhere would leave it missing, and Section 13 could then not find the run's cell line,
+    tissue and arms. An existing file is left alone. Returns a one-line note."""
+    import shutil
+    out = Path(output_dir)
+    dest = (out.parent if out.name == "output" else out) / "run.toml"
+    src = Path(config_path)
+    if dest.exists():
+        if src.resolve() == dest.resolve() or dest.read_bytes() == src.read_bytes():
+            return f"run config: {dest}"
+        return f"run config: kept the existing {dest} (it differs from {src})"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dest)
+    return f"run config: copied {src} -> {dest}"
+
+
 def cmd_run(args) -> int:
     """Run the full downstream pipeline from a config.toml."""
     # account-wide memory guard (resource_guard.py) + run-root marker
@@ -657,6 +686,7 @@ def cmd_run(args) -> int:
     from .runner import run_from_config
 
     cfg = load_run_config(args.config)
+    print("[run] " + ensure_run_toml(args.config, cfg.output_dir), flush=True)
     try:
         result = run_from_config(cfg, resume_manifest=args.resume_manifest)
     except Exception as e:
@@ -952,6 +982,11 @@ def main(argv: list[str] | None = None) -> int:
     ps = sub.add_parser("status", help="Pretty-print a manifest state")
     ps.add_argument("manifest")
     ps.set_defaults(func=cmd_status)
+
+    pdag = sub.add_parser("dag", help="Derive a run's data-flow graph from its manifest and check it is acyclic")
+    pdag.add_argument("manifest")
+    pdag.add_argument("--dot", default=None, help="also write the graph as Graphviz DOT")
+    pdag.set_defaults(func=cmd_dag)
 
     pdbg = sub.add_parser("debug", help="Show diagnoses for failed steps in a manifest")
     pdbg.add_argument("manifest")

@@ -84,9 +84,11 @@ DAStk is licensed under the **BSD 3-Clause License**, Copyright (c) 2018, dowell
 
 ### Corgi: `orchestrator/src/mrag_axis/arm/corgi.py`
 
-Corgi (https://github.com/ekinda/corgi) is **not bundled**. The Section-13 Corgi arm runs a child
-process in Corgi's own environment, which imports `corgi.config` and `corgi.model` to load the
-checkpoint and predict. No Corgi source file is included in this repository.
+Corgi (https://github.com/ekinda/corgi) is **not part of this repository**, but the container image
+installs its source (commit d84c000, with its LICENSE) at `libs/corgi_client/corgi`: Section 13 reads
+`corgi/constants.py` (the track list) in every run, also when only the AlphaGenome arm runs. The Corgi
+arm itself runs a child process in Corgi's own environment (the `corgi` image target), which imports
+`corgi.config` and `corgi.model` to load the checkpoint and predict.
 
 - Code: **Apache License 2.0**, Copyright 2026 Ekin Deniz Aksu.
 - Model weights: the published checkpoint `corgi_model.pt` from Zenodo record 18630048
@@ -128,6 +130,31 @@ taken from the copies installed on the original host.
 | sra-tools (`fasterq-dump`) | SRA downloads (`mrag sra-fetch`) | see upstream |
 | R / Bioconductor packages (DESeq2, DiffBind, limma, edgeR, BiocParallel, org.Hs.eg.db, pheatmap, ggplot2, ggrepel, optparse, RColorBrewer, gplots, dplyr, readr) | statistics and plots | see each package |
 | Ollama with the Qwen3.6 27B and Qwen3.8 27B models | LLM serving | see Ollama and the model licenses |
+
+## Container image
+
+The repository itself bundles none of the tools above. The container image built from
+`docker/Dockerfile` (published as `ghcr.io/youlabagent/mrag-agent`) **does** contain them, each
+under its own license as listed in the table above, together with Ubuntu 20.04, R 4.3.3 with the
+Bioconductor 3.18 and CRAN packages, and the Python packages of `docker/requirements/`
+(including PyTorch with NVIDIA CUDA libraries, under their own licenses). The versions are listed
+in [DOCKER.md](DOCKER.md#software-versions). Corresponding source code:
+
+- HOMER v5.1 and RSEM 1.3.1: the source trees are in the image, under
+  `/BIO1/MRAG/Agent/bin/tools/homer` (`cpp/`, `bin/`) and `/BIO1/MRAG/Agent/bin/tools/RSEM`.
+- Trim Galore, ROSE and DAStk are scripts; the image contains their source.
+- samtools 1.17, htslib 1.23.1, STAR 2.7.11b, Picard 2.27.4, sra-tools 3.1.1, GIGGLE
+  (commit 215bf20), ROSE (commit e3296fe) and DAStk (commit 0570c05): the upstream releases and
+  commits named in `docker/Dockerfile`.
+- Ubuntu packages (bowtie2, bedtools, bamtools, FastQC, cutadapt, deepTools 3.3.2, Python, Perl,
+  OpenJDK, ...): `apt-get source <package>=<version>` from the Ubuntu 20.04 archive.
+- R packages: the CRAN snapshot https://packagemanager.posit.co/cran/2026-05-01 and
+  Bioconductor 3.18.
+- Python packages: the Python Package Index at the versions pinned in `docker/requirements/`.
+
+Every image contains the Corgi source (Apache License 2.0, commit d84c000). The `corgi` image target
+adds the Corgi environment (PyTorch, flash-attn) and is not published; the Corgi checkpoint is not in
+any image.
 
 ## JavaScript and CSS loaded by the HTML pages (not bundled)
 

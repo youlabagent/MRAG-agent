@@ -1,0 +1,33 @@
+# Build context for docker/Dockerfile: an allowlist of the source tree, so that nothing else in a
+# working checkout (data, keys, run outputs) can reach the image.
+*
+!docker/
+!third_party/
+!host_scripts/
+!orchestrator/
+!mcps/
+!libs/
+!LICENSE
+!NOTICE.md
+!README.md
+!TUTORIAL.md
+!DOCKER.md
+!CHANGELOG.md
+!Reference/cistrome/run_giggle.sh
+!Reference/peakheatmap/run_peakheatmap.sh
+!Reference/peakheatmap/run_peakheatmap_matrix.sh
+!Reference/peakheatmap/deeptools_patched/
+# Never, at any depth:
+**/.env
+**/.env.*
+**/*.key
+**/secrets
+**/.venv
+**/__pycache__
+**/*.py[cod]
+orchestrator/webui/runs
+orchestrator/webui/conversations
+libs/paperqa/*
+!libs/paperqa/mrag_paperqa/
+!libs/paperqa/scripts/
+mcps/*/tests

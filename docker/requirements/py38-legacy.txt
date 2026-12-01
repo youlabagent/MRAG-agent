@@ -1,0 +1,41 @@
+# Add-ons for the system Python 3.8 (Ubuntu 20.04 /usr/bin/python3), installed with
+# `pip install --no-deps` at the exact versions found on the original host. The rest of this
+# interpreter's packages come from apt (python3-deeptools 3.3.2, python3-pysam 0.15.4,
+# python3-pybigwig 0.3.17, python3-plotly 4.4.1, python3-tables 3.6.1, ...), as on the host.
+# They serve:
+#   - the patched deepTools 3.3.2 plotHeatmap of Reference/peakheatmap (numpy, matplotlib),
+#   - pyGenomeTracks 3.9 (locus snapshots, called as /home/ai/.local/bin/pyGenomeTracks),
+#   - MACS2 2.2.9.1 (`macs2`, peak calling).
+# The host's scipy 1.7.3 declares numpy<1.23 while numpy 1.23.5 is installed; --no-deps keeps
+# that combination, which is what the paper's runs used.
+numpy==1.23.5
+scipy==1.7.3
+pandas==1.4.2
+matplotlib==3.5.2
+cycler==0.11.0
+fonttools==4.25.0
+pyparsing==3.1.4
+packaging==26.2
+Pillow==9.0.1
+pytz==2021.3
+PyYAML==6.0
+h5py==3.7.0
+tqdm==4.65.0
+MACS2==2.2.9.1
+pyGenomeTracks==3.9
+HiCMatrix==17.2
+cooler==0.10.2
+asciitree==0.3.3
+cytoolz==0.12.1
+toolz==0.12.0
+click==8.1.3
+dill==0.4.0
+multiprocess==0.70.18
+intervaltree==3.2.1
+sortedcontainers==2.4.0
+bx-python==0.13.0
+gffutils==0.14
+argh==0.31.3
+argcomplete==3.6.3
+pybedtools==0.12.0
+pyfaidx==0.9.0.4
