@@ -124,6 +124,7 @@ class Node(ABC):
             "started_at":   self.started_at,
             "ended_at":     self.ended_at,
             "input_hash":   self.input_hash(),
+            "inputs":       _input_paths(self.inputs),
             "params":       self.params,
             "outputs":      [{"key": k, "path": v, **_file_metadata(v)}
                              if isinstance(v, (str, bytes, Path)) else
@@ -133,6 +134,16 @@ class Node(ABC):
             "diagnosis":    self.diagnosis,
             "error":        self.error,
         }
+
+
+def _input_paths(inputs: dict) -> list[dict]:
+    """Absolute paths among a node's inputs, for ``mrag dag`` (one level of lists is looked into)."""
+    out = []
+    for k, v in (inputs or {}).items():
+        for x in (v if isinstance(v, (list, tuple)) else [v]):
+            if isinstance(x, (str, Path)) and str(x).startswith("/"):
+                out.append({"key": k, "path": str(x)})
+    return out
 
 
 def _ts() -> str:

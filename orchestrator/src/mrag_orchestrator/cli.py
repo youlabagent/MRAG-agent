@@ -550,6 +550,15 @@ def cmd_status(args) -> int:
     return 0 if d.get("status") in ("ok","running") else 1
 
 
+def cmd_dag(args) -> int:
+    """Derive a run's data-flow graph from its manifest and check it is acyclic."""
+    from .dag import check
+    if not Path(args.manifest).exists():
+        print(json.dumps({"error": f"manifest not found: {args.manifest}"}, indent=2), file=sys.stderr)
+        return 2
+    return check(args.manifest, args.dot)
+
+
 def cmd_debug(args) -> int:
     """Print diagnoses for failed steps in a manifest. Returns 0 if no failures."""
     m = Path(args.manifest)
@@ -952,6 +961,11 @@ def main(argv: list[str] | None = None) -> int:
     ps = sub.add_parser("status", help="Pretty-print a manifest state")
     ps.add_argument("manifest")
     ps.set_defaults(func=cmd_status)
+
+    pdag = sub.add_parser("dag", help="Derive a run's data-flow graph from its manifest and check it is acyclic")
+    pdag.add_argument("manifest")
+    pdag.add_argument("--dot", default=None, help="also write the graph as Graphviz DOT")
+    pdag.set_defaults(func=cmd_dag)
 
     pdbg = sub.add_parser("debug", help="Show diagnoses for failed steps in a manifest")
     pdbg.add_argument("manifest")
