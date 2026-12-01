@@ -471,7 +471,9 @@ mrag confirm --sheet sheet.json --output-config run.toml --output-dir runs/my_st
              --treatment-arm ONECUT2-OE --cancer-type "prostate cancer" \
              --cell-line LNCaP --tissue prostate --literature-domains prostate
 
-# Run; exits non-zero on failure
+# Run; exits non-zero on failure. The config is copied to <run dir>/run.toml (next to output/)
+# when it is not there already: Section 13 and the report read the run's cell line, tissue and
+# arms from that copy.
 mrag run --config run.toml
 
 # Resume: steps whose recorded input hash is unchanged are skipped

@@ -652,6 +652,26 @@ def cmd_confirm(args) -> int:
     return 0
 
 
+def ensure_run_toml(config_path, output_dir) -> str:
+    """Put the run config where Section 13 and the report read it: ``<run dir>/run.toml``.
+
+    The run dir is the parent of ``output/`` (or the output dir itself when it is not called
+    ``output``). The web UI writes the file there; a command-line run with the config kept
+    elsewhere would leave it missing, and Section 13 could then not find the run's cell line,
+    tissue and arms. An existing file is left alone. Returns a one-line note."""
+    import shutil
+    out = Path(output_dir)
+    dest = (out.parent if out.name == "output" else out) / "run.toml"
+    src = Path(config_path)
+    if dest.exists():
+        if src.resolve() == dest.resolve() or dest.read_bytes() == src.read_bytes():
+            return f"run config: {dest}"
+        return f"run config: kept the existing {dest} (it differs from {src})"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dest)
+    return f"run config: copied {src} -> {dest}"
+
+
 def cmd_run(args) -> int:
     """Run the full downstream pipeline from a config.toml."""
     # account-wide memory guard (resource_guard.py) + run-root marker
@@ -666,6 +686,7 @@ def cmd_run(args) -> int:
     from .runner import run_from_config
 
     cfg = load_run_config(args.config)
+    print("[run] " + ensure_run_toml(args.config, cfg.output_dir), flush=True)
     try:
         result = run_from_config(cfg, resume_manifest=args.resume_manifest)
     except Exception as e:
