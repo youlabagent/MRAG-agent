@@ -87,11 +87,26 @@ MCP client. The package table, the LLM roles and the step order are in
 
 ## Quick start
 
-The recommended way to run MRAG is the container image with Docker Compose: it provides every
-tool at the paper's versions. Follow the [quick start in DOCKER.md](DOCKER.md#quick-start), which
-also covers the reference data, the LLM servers and GPUs.
+### With Docker (recommended)
 
-To install on a host directly instead:
+The container image provides every tool at the paper's versions, at the paths the code expects.
+
+```bash
+git clone https://github.com/youlabagent/MRAG-agent.git && cd MRAG-agent
+cp .env.example .env              # set MRAG_REFERENCE_DIR and the other paths
+docker compose pull
+docker compose run --rm mrag mrag-doctor    # checks software, data, LLM servers, GPUs, keys
+```
+
+The image does not contain the data and models an analysis needs, which you provide: the human
+reference data (tens of GB), the literature index, the two Ollama models (about 50 GB), an
+AlphaGenome API key, and an NVIDIA GPU for a default run. [DOCKER.md](DOCKER.md) lists each of them,
+starts the LLM servers, runs an analysis from the command line or the web UI, and tells you how to
+build the image yourself if `docker compose pull` is not available to you.
+
+### On a host
+
+To install directly instead:
 
 ```bash
 pip install -e orchestrator -e mcps/enrichment_mcp
